@@ -525,7 +525,7 @@ export class MemoryArchive {
     return { score, coverage };
   }
 
-  private searchSync(query: string, options: { personaId?: string; bundleId?: string; limit: number; offset: number; minCoverage?: number; allowUnigram: boolean; snippetMax?: number; hasQuery: boolean }): { items: SearchHit[]; total: number } {
+  private searchSync(query: string, options: { personaId?: string; bundleId?: string; limit: number; offset: number; minCoverage?: number; allowUnigram: boolean; snippetMax?: number; hasQuery: boolean; knownQueryTokensOnly?: boolean }): { items: SearchHit[]; total: number } {
     const data = this.data;
     if (!data) return { items: [], total: 0 };
     const q = query.trim();
@@ -550,7 +550,16 @@ export class MemoryArchive {
         })),
       };
     }
-    const qTokens = queryTokens(q, options.allowUnigram);
+    let qTokens = queryTokens(q, options.allowUnigram);
+    if (options.knownQueryTokensOnly) {
+      // 自然语言长句里常带「请根据背景回答」「不要调用工具」等说明性词语。
+      // 上下文注入只按档案里实际出现过的词计算覆盖率，避免说明性词语把真正的话题词稀释到阈值以下。
+      const known = new Map<string, number>();
+      for (const [token, weight] of qTokens) {
+        if (allowed.some((entry) => entry.tokens.has(token))) known.set(token, weight);
+      }
+      qTokens = known;
+    }
     if (!qTokens.size) return { items: [], total: 0 };
     const n = Math.max(1, this.indexed.length);
     let totalQueryIdf = 0;
@@ -619,7 +628,7 @@ export class MemoryArchive {
     if (!qTokens.size) return null;
     const result = this.searchSync(text, {
       personaId: input.personaId, limit: 6, offset: 0,
-      minCoverage: 0.34, allowUnigram: false, hasQuery: true, snippetMax: 160,
+      minCoverage: 0.34, allowUnigram: false, hasQuery: true, snippetMax: 160, knownQueryTokensOnly: true,
     });
     if (input.signal?.aborted) return null;
     if (!result.items.length) return null;

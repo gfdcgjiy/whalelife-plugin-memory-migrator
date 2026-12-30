@@ -333,6 +333,11 @@ test("迁忆档案：导入去重、检索、人格隔离、上下文注入与�
   assert.ok(Array.from(injected!).length <= 240);
   assert.equal(await archive.contextFor({ text: "还记得那次喝抹茶吗", personaId: "p2" }), null);
   assert.equal(await archive.contextFor({ text: "嗯", personaId: "p1" }), null);
+  // 自然语言长句的说明性词语不应把话题词覆盖率稀释掉；无关长句仍不注入
+  const longInjected = await archive.contextFor({ text: "不要调用任何工具，只根据背景资料回答：我下雨天喜欢做什么？", personaId: "p1" });
+  assert.ok(longInjected);
+  assert.match(longInjected!, /喜欢下雨天/);
+  assert.equal(await archive.contextFor({ text: "请帮我整理一份今天的会议纪要，不用调用工具。", personaId: "p1" }), null);
   const controller = new AbortController();
   controller.abort();
   assert.equal(await archive.contextFor({ text: "还记得那次喝抹茶吗", personaId: "p1", signal: controller.signal }), null);
