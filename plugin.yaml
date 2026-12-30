@@ -1,0 +1,7 @@
+id: memory-migrator
+name: 迁忆
+version: 0.1.0
+description: 把其他 Agent 框架的人格与长期记忆迁入 WhaleLife：支持 SillyTavern 角色卡、LivingMemory 导出、通用 JSON/JSONL/Markdown；记忆保存在本地档案，可检索、按批次回滚，并可选轻量注入上下文。
+apiVersion: "1.0.0"
+depends: [tools, web, personas, sessions]
+repository: https://github.com/gfdcgjiy/whalelife-plugin-memory-migrator

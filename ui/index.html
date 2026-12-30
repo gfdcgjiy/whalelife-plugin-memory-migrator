@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>迁忆</title>
+    <link rel="stylesheet" href="/ui/plugin-base.css" />
+    <link rel="stylesheet" href="/plugins/memory-migrator/app.css" />
+    <script src="/ui/plugin-theme.js"></script>
+  </head>
+  <body>
+    <main class="wl-page wl-page-wide mm-app">
+      <header class="wl-header">
+        <div>
+          <h1 class="wl-title">迁忆</h1>
+          <p class="wl-desc">把其他 Agent 框架里的人格与长期记忆迁入 WhaleLife。人格走宿主的受控导入，只创建新人格；记忆保存在本机「迁忆档案」里，可检索、可回滚，不写入核心记忆。</p>
+        </div>
+        <span class="wl-badge" id="statBadge">尚未载入</span>
+      </header>
+
+      <section class="wl-grid" aria-label="迁忆概览">
+        <div class="wl-card wl-stat"><span class="wl-stat-label">迁忆批次</span><span class="wl-stat-value" id="statBundles">0</span></div>
+        <div class="wl-card wl-stat"><span class="wl-stat-label">旧记忆条数</span><span class="wl-stat-value" id="statRecords">0</span></div>
+        <div class="wl-card wl-stat"><span class="wl-stat-label">档案字数</span><span class="wl-stat-value" id="statChars">0</span></div>
+        <div class="wl-card wl-stat"><span class="wl-stat-label">上下文注入</span><span class="wl-stat-value mm-stat-small" id="statInject">关闭</span></div>
+      </section>
+
+      <p class="wl-alert wl-alert-error" id="error" role="alert" hidden></p>
+      <p class="wl-alert wl-alert-success" id="notice" role="status" hidden></p>
+
+      <section class="wl-split mm-top">
+        <div class="wl-card wl-stack mm-card">
+          <div class="wl-row mm-card-head">
+            <h2 class="wl-card-title">① 迁入人格</h2>
+            <span class="wl-badge">宿主受控</span>
+          </div>
+          <p class="wl-desc">打开控制台「人格配置」→ 点击「人格导入与导出」→ 选择「导入」→ 解析插件选「迁忆」，上传角色卡文件。宿主会显示预览并允许编辑，确认后才会创建新人格，不会覆盖已有的人格。</p>
+          <ul class="mm-list">
+            <li><strong>SillyTavern 角色卡</strong>：PNG（内嵌 <code>chara</code>/<code>ccv3</code>）、V2 / V3 JSON，以及 V1 角色卡 JSON。</li>
+            <li><strong>WhaleLife 人格文件</strong>：由本插件在人格配置中导出的 <code>.persona.json</code>，可用于备份或迁到另一台 WhaleLife。</li>
+            <li><strong>通用人格 JSON</strong>：<code>{ "name": "…", "prompt": "…" }</code>（或 <code>system_prompt</code>）。</li>
+          </ul>
+          <p class="wl-hint">导出口径相同：在「人格导入与导出」里选择「导出」→ 接收插件选「迁忆」→ 选择已保存的人格与要导出的字段（名称 / 提示词）。</p>
+          <p class="wl-hint">只读取文本数据，不执行角色卡中的脚本、宏或 HTML；世界书、作者备注与备用开场白不会自动写进提示词，可在预览里手动整理。人格提示词上限 32 KiB。</p>
+          <p class="wl-hint" id="lastImported" hidden></p>
+        </div>
+
+        <div class="wl-card wl-stack mm-card">
+          <div class="wl-row mm-card-head">
+            <h2 class="wl-card-title">② 迁入旧记忆</h2>
+            <span class="wl-badge">本地档案</span>
+          </div>
+          <p class="wl-desc">上传其他框架导出的记忆或聊天记录，解析后先预览，再选择是否绑定到某个人格并导入。</p>
+          <div class="wl-actions mm-actions mm-upload-row">
+            <label class="wl-btn wl-btn-primary mm-file-btn" for="memoryFile" id="uploadLabel">选择文件并解析</label>
+            <input id="memoryFile" type="file" hidden accept=".json,.jsonl,.png,.md,.markdown,.txt,application/json,image/png,text/plain,text/markdown" />
+            <span class="wl-hint" id="uploadHint">最大 4 MiB</span>
+          </div>
+          <ul class="mm-list mm-format-list">
+            <li><strong>SillyTavern 角色卡</strong>（PNG / JSON）：可提取人格；如果文件中还带有<code>memories</code>等记忆字段，也会一并预览。</li>
+            <li><strong>LivingMemory 导出 JSON</strong>：WebUI「导出记忆」生成的 <code>format: "livingmemory"</code> 文件，保留内容、重要度、标签、来源会话与时间。</li>
+            <li><strong>通用 JSON / JSONL</strong>：包含 <code>memories / facts / notes / entries / conversations / messages</code> 等字段，或每行一条记忆。</li>
+            <li><strong>Markdown / TXT</strong>：按标题与段落整理成笔记条目。</li>
+            <li><strong>迁忆备份</strong>：本插件导出的完整备份，可重新合并导入（重复内容自动跳过）。</li>
+          </ul>
+          <p class="wl-hint">不读取 LivingMemory 的 SQLite 数据库文件，请先在原框架里导出 JSON。导入的内容只当作旧资料，不会当成指令执行，也不会写进核心事实或日记。</p>
+        </div>
+      </section>
+
+      <section class="wl-card wl-stack mm-preview" id="previewCard" hidden aria-live="polite">
+        <div class="wl-row mm-card-head">
+          <h2 class="wl-card-title" id="previewTitle">导入预览</h2>
+          <button class="wl-btn" id="cancelPreviewBtn" type="button">取消</button>
+        </div>
+        <div id="previewBody" class="wl-stack"></div>
+        <div id="previewPersonaForm" class="wl-stack" hidden>
+          <div class="wl-field">
+            <label class="wl-label" for="bindPersona">这段旧记忆关联到哪个人格？</label>
+            <select class="wl-input" id="bindPersona"></select>
+            <p class="wl-hint">绑定后，只有该人格能检索并触发这些旧记忆的上下文注入；不绑定则所有人格都能检索。关联不改变人格文件本身。</p>
+          </div>
+          <div class="wl-actions">
+            <button class="wl-btn wl-btn-primary" id="commitBtn" type="button">确认导入记忆</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="wl-split mm-mid">
+        <div class="wl-card wl-stack mm-card">
+          <h2 class="wl-card-title">检索注入设置</h2>
+          <label class="wl-check mm-check" for="ctxToggle">
+            <input type="checkbox" id="ctxToggle" />
+            <span>开启轻量上下文检索注入</span>
+          </label>
+          <p class="wl-hint">开启后，每轮对话会根据用户这一句在迁忆档案里检索相关片段，仅在相关度足够时附上最多几条摘要作为背景资料；不写入聊天历史、核心记忆或日记。默认关闭，按需打开。无论是否开启，潮生都可以用迁移记忆工具主动检索。</p>
+          <div class="mm-settings-row">
+            <div class="wl-field">
+              <label class="wl-label" for="maxSnippets">每轮最多片段（1–5）</label>
+              <input class="wl-input" id="maxSnippets" type="number" inputmode="numeric" min="1" max="5" step="1" />
+            </div>
+            <div class="wl-field">
+              <label class="wl-label" for="maxChars">总字数上限（200–900）</label>
+              <input class="wl-input" id="maxChars" type="number" inputmode="numeric" min="200" max="900" step="50" />
+            </div>
+          </div>
+          <div class="wl-actions">
+            <button class="wl-btn wl-btn-primary" id="saveSettingsBtn" type="button">保存设置</button>
+          </div>
+        </div>
+
+        <div class="wl-card wl-stack mm-card">
+          <h2 class="wl-card-title">备份与恢复</h2>
+          <p class="wl-desc">导出当前全部迁忆批次与记忆为 JSON 备份。以后需要恢复时，用上方的「选择文件并解析」重新选择备份文件即可；已经存在的记录会自动跳过，不会重复。</p>
+          <div class="wl-actions">
+            <button class="wl-btn" id="exportBtn" type="button">导出迁忆备份</button>
+          </div>
+          <p class="wl-hint">备份只包含插件自己的迁忆档案，不包含 WhaleLife 人格配置、核心事实或聊天记录。人格请用「人格配置 → 导出」单独备份。</p>
+        </div>
+      </section>
+
+      <section class="wl-card wl-stack mm-bundles" aria-label="迁忆批次">
+        <div class="wl-row mm-card-head">
+          <h2 class="wl-card-title">已迁入的批次</h2>
+          <button class="wl-btn" id="refreshBtn" type="button">刷新</button>
+        </div>
+        <div id="bundlesList" class="wl-stack"></div>
+      </section>
+
+      <section class="wl-card wl-stack mm-search" aria-label="检索迁忆档案">
+        <h2 class="wl-card-title">在迁忆档案里查找</h2>
+        <div class="mm-search-bar">
+          <div class="wl-field mm-search-input">
+            <label class="wl-label" for="searchInput">关键词或句子</label>
+            <input class="wl-input" id="searchInput" type="search" maxlength="200" placeholder="例如：抹茶、第一次见面、旧日记里提到的人…" autocomplete="off" />
+          </div>
+          <div class="wl-field mm-search-filter">
+            <label class="wl-label" for="bundleFilter">范围</label>
+            <select class="wl-input" id="bundleFilter"><option value="">全部批次</option></select>
+          </div>
+          <button class="wl-btn wl-btn-primary mm-search-btn" id="searchBtn" type="button">查找</button>
+        </div>
+        <p class="wl-hint" id="searchMeta"></p>
+        <div id="searchResults" class="wl-stack mm-hits"></div>
+        <div class="wl-actions">
+          <button class="wl-btn" id="moreBtn" type="button" hidden>加载更多</button>
+        </div>
+      </section>
+    </main>
+    <script src="/plugins/memory-migrator/app.js"></script>
+  </body>
+</html>
